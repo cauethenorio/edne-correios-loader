@@ -24,6 +24,6 @@ jobs:
       id-token: write
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: astral-sh/setup-uv@v10.3.2
+    - uses: astral-sh/setup-uv@v10.3.3
     - name: Build and publish to PyPI
       run: make publish

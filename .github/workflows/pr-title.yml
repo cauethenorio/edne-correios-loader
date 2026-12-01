@@ -14,7 +14,7 @@ jobs:
   pr-title:
     runs-on: ubuntu-latest
     steps:
-      - uses: amannn/action-semantic-pull-request@v6.1.1
+      - uses: amannn/action-semantic-pull-request@v6.1.2
         with:
           # The types release-please knows: feat, fix, perf, deps, revert and
           # docs release; the others don't
