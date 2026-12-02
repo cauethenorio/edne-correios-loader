@@ -275,6 +275,123 @@ Todo o processo é executado em uma transação, portanto, outros clientes conec
 continuarão tendo acesso aos dados antigos enquanto a atualização é executada.
 Se algo der errado durante a atualização, a transação será desfeita e os dados antigos serão mantidos.
 
+### Atualizando de versões até a 1.2.1: colunas de texto maiores
+
+As colunas de texto livre (nomes, abreviaturas, endereços, complementos e denominações) passaram
+a ser `VARCHAR(255)`. Antes elas seguiam os tamanhos do layout do e-DNE (36, 72, 100 ou 150), mas os
+Correios nem sempre respeitam esse layout: o e-DNE de novembro de 2026 traz uma `LOC_NO_ABREV`
+com 42 caracteres, e a carga falhava com `value too long for type character varying(36)`.
+Colunas de código (UF, CEP, indicadores S/N, faixas numéricas) mantêm o tamanho exato.
+
+O `load` só cria as tabelas que ainda não existem. **Uma base criada por uma versão anterior
+continua com os tamanhos antigos** e precisa ser ajustada antes da próxima carga, de uma das
+duas formas:
+
+- **Apagar as tabelas** e deixar o `load` recriá-las. Como o `load` sempre recarrega todos os
+  dados, nada se perde, mas as tabelas ficam vazias até a carga terminar.
+- **Aumentar as colunas com `ALTER TABLE`**, mantendo os dados atuais disponíveis.
+
+Quem usa `--tables unified-cep-only` (o padrão) só precisa ajustar `cep_unificado`, pois as
+demais tabelas são apagadas ao fim de cada carga e recriadas na seguinte. Com `cep-tables`, ajuste
+apenas as tabelas que existem na sua base. Se você usa nomes de tabela personalizados, troque os
+nomes nos comandos abaixo. No SQLite nada precisa ser feito, porque ele ignora o tamanho declarado.
+
+Colunas que passaram para `VARCHAR(255)`:
+
+| Tabela | Coluna | Tamanho anterior |
+|---|---|---|
+| `log_localidade` | `loc_no` | 72 |
+| `log_localidade` | `loc_no_abrev` | 36 |
+| `log_var_loc` | `val_tx` | 72 |
+| `log_bairro` | `bai_no` | 72 |
+| `log_bairro` | `bai_no_abrev` | 36 |
+| `log_var_bai` | `vdb_tx` | 72 |
+| `log_cpc` | `cpc_no` | 72 |
+| `log_cpc` | `cpc_endereco` | 100 |
+| `log_logradouro` | `log_no` | 100 |
+| `log_logradouro` | `log_complemento` | 100 |
+| `log_logradouro` | `tlo_tx` | 36 |
+| `log_logradouro` | `log_no_abrev` | 36 |
+| `log_var_log` | `tlo_tx` | 36 |
+| `log_var_log` | `vlo_tx` | 150 |
+| `log_grande_usuario` | `gru_no` | 72 |
+| `log_grande_usuario` | `gru_endereco` | 100 |
+| `log_grande_usuario` | `gru_no_abrev` | 36 |
+| `log_unid_oper` | `uop_no` | 100 |
+| `log_unid_oper` | `uop_endereco` | 100 |
+| `log_unid_oper` | `uop_no_abrev` | 36 |
+| `ect_pais` | `pai_no_portugues` | 72 |
+| `ect_pais` | `pai_no_ingles` | 72 |
+| `ect_pais` | `pai_no_frances` | 72 |
+| `ect_pais` | `pai_abreviatura` | 36 |
+| `cep_unificado` | `logradouro` | 100 |
+| `cep_unificado` | `complemento` | 100 |
+| `cep_unificado` | `bairro` | 72 |
+| `cep_unificado` | `municipio` | 72 |
+| `cep_unificado` | `nome` | 100 |
+
+No PostgreSQL, aumentar o tamanho de um `varchar` só altera o catálogo, sem regravar a tabela:
+
+```sql
+BEGIN;
+
+ALTER TABLE log_localidade
+    ALTER COLUMN loc_no TYPE varchar(255),
+    ALTER COLUMN loc_no_abrev TYPE varchar(255);
+ALTER TABLE log_var_loc
+    ALTER COLUMN val_tx TYPE varchar(255);
+ALTER TABLE log_bairro
+    ALTER COLUMN bai_no TYPE varchar(255),
+    ALTER COLUMN bai_no_abrev TYPE varchar(255);
+ALTER TABLE log_var_bai
+    ALTER COLUMN vdb_tx TYPE varchar(255);
+ALTER TABLE log_cpc
+    ALTER COLUMN cpc_no TYPE varchar(255),
+    ALTER COLUMN cpc_endereco TYPE varchar(255);
+ALTER TABLE log_logradouro
+    ALTER COLUMN log_no TYPE varchar(255),
+    ALTER COLUMN log_complemento TYPE varchar(255),
+    ALTER COLUMN tlo_tx TYPE varchar(255),
+    ALTER COLUMN log_no_abrev TYPE varchar(255);
+ALTER TABLE log_var_log
+    ALTER COLUMN tlo_tx TYPE varchar(255),
+    ALTER COLUMN vlo_tx TYPE varchar(255);
+ALTER TABLE log_grande_usuario
+    ALTER COLUMN gru_no TYPE varchar(255),
+    ALTER COLUMN gru_endereco TYPE varchar(255),
+    ALTER COLUMN gru_no_abrev TYPE varchar(255);
+ALTER TABLE log_unid_oper
+    ALTER COLUMN uop_no TYPE varchar(255),
+    ALTER COLUMN uop_endereco TYPE varchar(255),
+    ALTER COLUMN uop_no_abrev TYPE varchar(255);
+ALTER TABLE ect_pais
+    ALTER COLUMN pai_no_portugues TYPE varchar(255),
+    ALTER COLUMN pai_no_ingles TYPE varchar(255),
+    ALTER COLUMN pai_no_frances TYPE varchar(255),
+    ALTER COLUMN pai_abreviatura TYPE varchar(255);
+ALTER TABLE cep_unificado
+    ALTER COLUMN logradouro TYPE varchar(255),
+    ALTER COLUMN complemento TYPE varchar(255),
+    ALTER COLUMN bairro TYPE varchar(255),
+    ALTER COLUMN municipio TYPE varchar(255),
+    ALTER COLUMN nome TYPE varchar(255);
+
+COMMIT;
+```
+
+Em outros bancos, a mudança é a mesma, com a sintaxe de cada um:
+
+- **MySQL**: `ALTER TABLE log_localidade MODIFY loc_no VARCHAR(255) NOT NULL COMMENT 'Nome da localidade';`.
+  O `MODIFY` redefine a coluna inteira, então repita o `NOT NULL` e o `COMMENT` que ela já tem,
+  ou eles serão perdidos.
+- **Oracle**: `ALTER TABLE log_localidade MODIFY (loc_no VARCHAR2(255 CHAR));`. O `NOT NULL` é mantido.
+- **SQL Server**: `ALTER TABLE log_localidade ALTER COLUMN loc_no VARCHAR(255) NOT NULL;`.
+  Repita o `NOT NULL` quando a coluna já o tiver.
+
+Nas tabelas acima, são `NOT NULL`: `loc_no`, `val_tx`, `bai_no`, `vdb_tx`, `cpc_no`, `cpc_endereco`,
+`log_no`, `log_logradouro.tlo_tx`, `gru_no`, `gru_endereco`, `uop_no`, `uop_endereco` e
+`cep_unificado.municipio`.
+
 
 ## Testes
 
