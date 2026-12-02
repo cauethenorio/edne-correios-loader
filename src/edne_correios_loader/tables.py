@@ -20,6 +20,26 @@ original names to custom names (unmapped names keep their defaults).
 TableNameResolver = Callable[[str], str] | dict[str, str]
 
 """
+Length of the free-text columns (names, abbreviations, addresses).
+
+The e-DNE layout documents smaller limits (36, 72, 100...), but the Correios
+files don't always respect them. VARCHAR only stores the bytes actually used,
+so a generous limit costs nothing and avoids breaking the load. Codes keep their
+exact lengths (see below). Text/CLOB is avoided on purpose: on Oracle it can't be
+compared with "=" or indexed, and on MySQL it needs a prefix index.
+"""
+TEXT_LENGTH = 255
+
+"""
+Lengths of the code columns shared by many tables.
+
+These values have a fixed format, so the exact length is kept: a value that
+doesn't fit means a malformed file, and the load should fail.
+"""
+UF_LENGTH = 2  # Sigla da UF (SP, RJ...)
+CEP_LENGTH = 8  # CEP sem hífen
+
+"""
 List of all default table names created by build_metadata().
 """
 DEFAULT_TABLE_NAMES = [
@@ -129,19 +149,21 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         metadata,
         Column(
             "ufe_sg",
-            String(2),
+            String(UF_LENGTH),
             primary_key=True,
             comment="Sigla da UF",
             nullable=False,
         ),
         Column(
             "ufe_cep_ini",
-            String(8),
+            String(CEP_LENGTH),
             primary_key=True,
             comment="CEP inicial da UF",
             nullable=False,
         ),
-        Column("ufe_cep_fim", String(8), comment="CEP final da UF", nullable=False),
+        Column(
+            "ufe_cep_fim", String(CEP_LENGTH), comment="CEP final da UF", nullable=False
+        ),
         info=info("log_faixa_uf"),
     )
 
@@ -169,13 +191,15 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "ufe_sg",
-            String(2),
+            String(UF_LENGTH),
             primary_key=True,
             comment="Sigla da UF",
             nullable=False,
         ),
-        Column("loc_no", String(72), comment="Nome da localidade", nullable=False),
-        Column("cep", String(8), index=True, comment="CEP da localidade"),
+        Column(
+            "loc_no", String(TEXT_LENGTH), comment="Nome da localidade", nullable=False
+        ),
+        Column("cep", String(CEP_LENGTH), index=True, comment="CEP da localidade"),
         Column(
             "loc_in_sit",
             Enum(
@@ -202,7 +226,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "loc_no_abrev",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Abreviatura do nome da localidade",
         ),
         Column("mun_nu", Integer, comment="Código do município IBGE"),
@@ -227,7 +251,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             primary_key=True,
             comment="Ordem da denominação",
         ),
-        Column("val_tx", String(72), comment="Denominação", nullable=False),
+        Column("val_tx", String(TEXT_LENGTH), comment="Denominação", nullable=False),
         info=info("log_var_loc"),
     )
 
@@ -245,11 +269,11 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "loc_cep_ini",
-            String(8),
+            String(CEP_LENGTH),
             primary_key=True,
             comment="CEP inicial da localidade",
         ),
-        Column("loc_cep_fim", String(8), comment="CEP final da localidade"),
+        Column("loc_cep_fim", String(CEP_LENGTH), comment="CEP final da localidade"),
         Column(
             "loc_tipo_faixa",
             Enum(
@@ -269,7 +293,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         n("log_bairro"),
         metadata,
         Column("bai_nu", Integer, primary_key=True, comment="Chave do bairro"),
-        Column("ufe_sg", String(2), comment="Sigla da UF", nullable=False),
+        Column("ufe_sg", String(UF_LENGTH), comment="Sigla da UF", nullable=False),
         Column(
             "loc_nu",
             ForeignKey(log_localidade.c.loc_nu),
@@ -277,10 +301,10 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             comment="Chave da localidade",
             nullable=False,
         ),
-        Column("bai_no", String(72), comment="Nome do bairro", nullable=False),
+        Column("bai_no", String(TEXT_LENGTH), comment="Nome do bairro", nullable=False),
         Column(
             "bai_no_abrev",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Abreviatura do nome do bairro",
         ),
         info=info("log_bairro"),
@@ -304,7 +328,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             primary_key=True,
             comment="Ordem da denominação",
         ),
-        Column("vdb_tx", String(72), comment="Denominação", nullable=False),
+        Column("vdb_tx", String(TEXT_LENGTH), comment="Denominação", nullable=False),
         info=info("log_var_bai"),
     )
 
@@ -322,13 +346,13 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "fcb_cep_ini",
-            String(8),
+            String(CEP_LENGTH),
             primary_key=True,
             comment="CEP inicial do bairro",
         ),
         Column(
             "fcb_cep_fim",
-            String(8),
+            String(CEP_LENGTH),
             comment="CEP final do bairro",
             nullable=False,
         ),
@@ -347,7 +371,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             primary_key=True,
             comment="Chave da caixa postal comunitária",
         ),
-        Column("ufe_sg", String(2), comment="Sigla da UF", nullable=False),
+        Column("ufe_sg", String(UF_LENGTH), comment="Sigla da UF", nullable=False),
         Column(
             "loc_nu",
             ForeignKey(log_localidade.c.loc_nu),
@@ -355,16 +379,16 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             comment="Chave da localidade",
             nullable=False,
         ),
-        Column("cpc_no", String(72), comment="Nome da CPC", nullable=False),
+        Column("cpc_no", String(TEXT_LENGTH), comment="Nome da CPC", nullable=False),
         Column(
             "cpc_endereco",
-            String(100),
+            String(TEXT_LENGTH),
             comment="Endereço da CPC",
             nullable=False,
         ),
         Column(
             "cep",
-            String(8),
+            String(CEP_LENGTH),
             index=True,
             comment="CEP da CPC",
             nullable=False,
@@ -411,7 +435,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             primary_key=True,
             comment="Chave do logradouro",
         ),
-        Column("ufe_sg", String(2), comment="Sigla da UF", nullable=False),
+        Column("ufe_sg", String(UF_LENGTH), comment="Sigla da UF", nullable=False),
         Column(
             "loc_nu",
             ForeignKey(log_localidade.c.loc_nu),
@@ -435,21 +459,21 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "log_no",
-            String(100),
+            String(TEXT_LENGTH),
             comment="Nome do logradouro",
             nullable=False,
         ),
-        Column("log_complemento", String(100), comment="Complemento"),
+        Column("log_complemento", String(TEXT_LENGTH), comment="Complemento"),
         Column(
             "cep",
-            String(8),
+            String(CEP_LENGTH),
             index=True,
             comment="CEP do logradouro",
             nullable=False,
         ),
         Column(
             "tlo_tx",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Tipo de logradouro",
             nullable=False,
         ),
@@ -461,7 +485,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "log_no_abrev",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Abreviatura do nome do logradouro",
         ),
         info=info("log_logradouro", file_glob="LOG_LOGRADOURO_*.TXT"),
@@ -487,12 +511,12 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "tlo_tx",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Tipo de logradouro da variação",
         ),
         Column(
             "vlo_tx",
-            String(150),
+            String(TEXT_LENGTH),
             comment="Nome da variação do logradouro",
         ),
         info=info("log_var_log"),
@@ -543,7 +567,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             primary_key=True,
             comment="Chave do grande usuário",
         ),
-        Column("ufe_sg", String(2), comment="Sigla da UF", nullable=False),
+        Column("ufe_sg", String(UF_LENGTH), comment="Sigla da UF", nullable=False),
         Column(
             "loc_nu",
             ForeignKey(log_localidade.c.loc_nu),
@@ -566,26 +590,26 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "gru_no",
-            String(72),
+            String(TEXT_LENGTH),
             comment="Nome do grande usuário",
             nullable=False,
         ),
         Column(
             "gru_endereco",
-            String(100),
+            String(TEXT_LENGTH),
             comment="Endereço do grande usuário",
             nullable=False,
         ),
         Column(
             "cep",
-            String(8),
+            String(CEP_LENGTH),
             index=True,
             comment="CEP do grande usuário",
             nullable=False,
         ),
         Column(
             "gru_no_abrev",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Abreviatura do nome do grande usuário",
         ),
         info=info("log_grande_usuario"),
@@ -603,7 +627,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
             primary_key=True,
             comment="Chave da unidade operacional",
         ),
-        Column("ufe_sg", String(2), comment="Sigla da UF", nullable=False),
+        Column("ufe_sg", String(UF_LENGTH), comment="Sigla da UF", nullable=False),
         Column(
             "loc_nu",
             ForeignKey(log_localidade.c.loc_nu),
@@ -626,19 +650,19 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "uop_no",
-            String(100),
+            String(TEXT_LENGTH),
             comment="Nome da unidade operacional",
             nullable=False,
         ),
         Column(
             "uop_endereco",
-            String(100),
+            String(TEXT_LENGTH),
             comment="Endereço da unidade operacional",
             nullable=False,
         ),
         Column(
             "cep",
-            String(8),
+            String(CEP_LENGTH),
             index=True,
             comment="CEP da unidade operacional",
             nullable=False,
@@ -650,7 +674,7 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "uop_no_abrev",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Abreviatura do nome da unidade operacional",
         ),
         info=info("log_unid_oper"),
@@ -689,7 +713,12 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
     Table(
         n("ect_pais"),
         metadata,
-        Column("pai_sg", String(2), primary_key=True, comment="Sigla do país"),
+        Column(
+            "pai_sg",
+            String(2),
+            primary_key=True,
+            comment="Sigla do país",
+        ),
         Column(
             "pai_sg_alternativa",
             String(3),
@@ -697,14 +726,16 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
         ),
         Column(
             "pai_no_portugues",
-            String(72),
+            String(TEXT_LENGTH),
             comment="Nome do país em português",
         ),
-        Column("pai_no_ingles", String(72), comment="Nome do país em inglês"),
-        Column("pai_no_frances", String(72), comment="Nome do país em francês"),
+        Column("pai_no_ingles", String(TEXT_LENGTH), comment="Nome do país em inglês"),
+        Column(
+            "pai_no_frances", String(TEXT_LENGTH), comment="Nome do país em francês"
+        ),
         Column(
             "pai_abreviatura",
-            String(36),
+            String(TEXT_LENGTH),
             comment="Abreviatura do nome do país",
         ),
         info=info("ect_pais"),
@@ -716,14 +747,14 @@ def build_metadata(table_names: TableNameResolver | None = None) -> MetaData:
     Table(
         n("cep_unificado"),
         metadata,
-        Column("cep", String(8), primary_key=True),
-        Column("logradouro", String(100)),
-        Column("complemento", String(100)),
-        Column("bairro", String(72)),
-        Column("municipio", String(72), nullable=False),
+        Column("cep", String(CEP_LENGTH), primary_key=True),
+        Column("logradouro", String(TEXT_LENGTH)),
+        Column("complemento", String(TEXT_LENGTH)),
+        Column("bairro", String(TEXT_LENGTH)),
+        Column("municipio", String(TEXT_LENGTH), nullable=False),
         Column("municipio_cod_ibge", Integer, nullable=False),
-        Column("uf", String(2), nullable=False),
-        Column("nome", String(100)),
+        Column("uf", String(UF_LENGTH), nullable=False),
+        Column("nome", String(TEXT_LENGTH)),
         info=info("cep_unificado", unified_table=True),
     )
 
